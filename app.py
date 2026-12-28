@@ -8,7 +8,6 @@ import pandas as pd
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
-import shap
 import sys, os
 sys.path.insert(0, ".")
 
@@ -36,7 +35,7 @@ auc = bundle["auc"]
 
 st.sidebar.image("https://img.shields.io/badge/ZENIK.AI-Healthcare%20AI-0a9396?style=for-the-badge", use_column_width=True)
 st.sidebar.markdown("## 🏥 Hospital Readmission Predictor")
-st.sidebar.markdown("Predicts 30-day hospital readmission risk for Kenyan patients using logistic regression with SHAP explainability and fairness auditing.")
+st.sidebar.markdown("Synthetic cohort • Logistic regression and subgroup evaluation.")
 st.sidebar.markdown("---")
 st.sidebar.markdown(f"**Model:** `{model_name}`")
 st.sidebar.markdown(f"**Validation AUC:** `{auc:.3f}`")
@@ -49,8 +48,8 @@ tab1, tab2, tab3 = st.tabs(["🔍 Predict", "📊 SHAP Explainability", "⚖️ 
 # ── Tab 1: Predict ────────────────────────────────────────────────────────────
 
 with tab1:
-    st.header("Patient Risk Assessment")
-    st.markdown("Enter patient details to predict 30-day readmission risk.")
+    st.header("Simulated readmission score")
+    st.markdown("Use fictional examples only. Never enter personal information. Scores have no clinical validation.")
 
     col1, col2, col3 = st.columns(3)
 
@@ -96,35 +95,21 @@ with tab1:
         distance_to_facility_km, wealth_quintile
     ]])
 
-    input_scaled = scaler.transform(input_data)
-    prob = model.predict_proba(input_scaled)[0, 1]
-    pred = int(prob >= 0.5)
-
-    st.markdown("---")
-    r1, r2, r3 = st.columns(3)
-
-    with r1:
-        st.metric("Readmission Probability", f"{prob:.1%}")
-    with r2:
-        risk_label = "HIGH RISK" if prob >= 0.5 else ("MODERATE" if prob >= 0.3 else "LOW RISK")
-        color = "🔴" if prob >= 0.5 else ("🟡" if prob >= 0.3 else "🟢")
-        st.metric("Risk Category", f"{color} {risk_label}")
-    with r3:
-        st.metric("Model Confidence", f"{max(prob, 1-prob):.1%}")
-
-    # SHAP for this patient
-    st.subheader("Feature Contributions (this patient)")
-    from sklearn.linear_model import LogisticRegression
-    background = shap.maskers.Independent(input_scaled, max_samples=50)
-    explainer = shap.LinearExplainer(model, background)
-    shap_vals = explainer.shap_values(input_scaled)[0]
-
+    from contributions import decompose
+    try:
+        prob, shap_vals = decompose(model, scaler, input_data)
+    except ValueError:
+        st.warning("Unsupported model or invalid explanation. No score is available.")
+        st.stop()
+    st.metric("Simulated model score", f"{prob:.1%}")
+    st.subheader("Contributions relative to the training mean")
+    st.caption("Signed contributions are in log-odds. The chart shows the ten largest absolute contributions.")
     shap_series = pd.Series(shap_vals, index=feature_cols).sort_values(key=abs, ascending=False).head(10)
     fig, ax = plt.subplots(figsize=(8, 4))
     colors = ["#e63946" if v > 0 else "#457b9d" for v in shap_series.values]
     ax.barh(shap_series.index[::-1], shap_series.values[::-1], color=colors[::-1], height=0.6)
     ax.axvline(0, color="black", linewidth=0.8)
-    ax.set_xlabel("SHAP value (impact on prediction)")
+    ax.set_xlabel("Contribution to model log-odds")
     ax.set_title("Top 10 feature contributions")
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
@@ -182,7 +167,7 @@ with tab3:
     st.markdown("---")
     st.markdown("""
     **Interpretation guide**
-    - AUC gap < 0.10: acceptable parity across subgroups
+    - AUC gaps should be interpreted with group sizes and uncertainty. No single cutoff establishes parity.
     - Predicted positive rate disparity flags potential calibration issues
     - Rural patients and uninsured show slightly lower predicted positive rates despite higher actual readmission — warrants monitoring
     """)
