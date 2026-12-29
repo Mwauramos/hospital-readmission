@@ -1,94 +1,28 @@
-# Hospital Readmission Predictor
+# Hospital readmission within 30 days
 
-A machine learning system that predicts 30-day hospital readmission risk for Kenyan patients, with SHAP explainability and demographic fairness auditing.
+[Open the dashboard](https://hospital-readmission-ra8ibuwbegtmxypv76leik.streamlit.app/) · [Aggregate evaluation](summary.json) · [Source dataset](https://doi.org/10.24432/C5230J)
 
----
+**How useful is a readmission flag?** The model flagged 936 of 2,216 recorded early returns in the test data. It missed 1,280 and produced 4,335 false alerts. At the validation-selected 13% cutoff, precision was 17.8% and recall was 42.2%. This retrospective study is unsuitable for patient decisions.
 
-## Live App
+## Design
 
-[hospital-readmission-ra8ibuwbegtmxypv76leik.streamlit.app](https://hospital-readmission-ra8ibuwbegtmxypv76leik.streamlit.app)
+The source is the UCI Diabetes 130-US Hospitals dataset for 1999–2008. It contains 101,766 encounters. Excluding death and hospice codes 11, 13, 14, 19, 20 and 21 leaves 99,343 encounters from 69,990 patients. The positive outcome is the source label `<30`. Later returns and no recorded readmission are negative. Care received elsewhere may be missed.
 
----
+Patients were randomly separated 60/20/20 into training, validation and test groups. Repeat encounters stay with the patient and contribute separately to the metrics. This measures neither temporal nor external generalisation. Eight numeric utilisation and encounter features are available at discharge. No patient identifier, age, sex, race or outcome label is a predictor.
 
-## Overview
+| Model | Validation average precision | Validation ROC AUC |
+|---|---:|---:|
+| Standardised logistic regression | 0.19753 | 0.63425 |
+| Histogram gradient boosting | 0.19795 | 0.63772 |
 
-Hospital readmission within 30 days is a key quality indicator in healthcare systems. This project builds a logistic regression classifier trained on a synthetic Kenya-context cohort, with full explainability and fairness auditing across demographic subgroups relevant to the Kenyan health system (sex, age band, rural/urban residence, NHIF insurance status).
+The difference is small. Boosting was selected by average precision. The validation F1 grid ran from 1% to 50% in one-point increments. The app slider changes validation results only. No clinical cost or intervention benefit was estimated.
 
----
+The 19,802 test encounters had average precision 0.199 versus 0.112 for a constant training-rate score. ROC AUC was 0.630 and Brier score was 0.0963. Rate plots use ten groups sorted by predicted score. Age comparisons are descriptive, with no uncertainty intervals or full fairness assessment.
 
-## Features
+## Reproduction
 
-- **Prediction UI** — Enter patient demographics, clinical parameters, and lab results to get a real-time readmission probability with risk category
-- **Per-patient SHAP** — Feature contribution bar chart for every individual prediction
-- **Global SHAP** — Summary and bar plots across 500 patients showing top predictors
-- **Fairness Audit** — AUC parity analysis across Sex, Age Band, Residence, and Insurance subgroups
+The app reads only summary.json. Install requirements.txt and run `python -m streamlit run app.py`. For offline reproduction use Python 3.12, install requirements-analysis.txt and download the [original ZIP](https://archive.ics.uci.edu/static/public/296/diabetes+130-us+hospitals+for+years+1999-2008.zip) outside the repository. Run `python evaluate.py /path/to/archive.zip` then `python -m unittest`. The script checks the ZIP hash before processing. Do not commit raw records.
 
----
+The [original simulation](https://github.com/Mwauramos/hospital-readmission/tree/429f069782df9dc74d695edb7bda81ce762d2a71) is retained for reference. The legacy data, outputs, src and contribution files belong to that simulation. No synthetic model or SHAP chart is used in the new evaluation.
 
-## Model
-
-| Metric | Value |
-|--------|-------|
-| Algorithm | Logistic Regression |
-| Validation AUC | 0.741 |
-| Features | 18 |
-| Training cohort | 2,000 synthetic patients |
-
-**Top predictors (by mean SHAP):** prior admissions, length of stay, age, creatinine, HbA1c
-
----
-
-## Fairness Audit Results
-
-| Group | Subgroup | AUC |
-|-------|----------|-----|
-| Sex | Female | 0.752 |
-| Sex | Male | 0.779 |
-| Age Band | <30 | 0.804 |
-| Age Band | 30-50 | 0.729 |
-| Age Band | 50-70 | 0.740 |
-| Age Band | 70+ | 0.747 |
-| Residence | Urban | 0.715 |
-| Residence | Rural | 0.767 |
-| Insurance | Uninsured | 0.755 |
-| Insurance | NHIF Insured | 0.771 |
-
-AUC gap: 0.089 (within acceptable 0.10 threshold)
-
----
-
-## Project Structure
-
-hospital-readmission/
-├── app.py # Streamlit app
-├── requirements.txt
-├── src/
-│ ├── data_generator.py # Synthetic Kenya cohort generator
-│ ├── model.py # Model training and evaluation
-│ └── explainability.py # SHAP + fairness audit
-├── outputs/
-│ ├── best_model.pkl
-│ ├── shap_summary.png
-│ ├── shap_bar.png
-│ ├── fairness_audit.csv
-│ └── fairness_audit.png
-└── data/
-└── readmission_dataset.csv
-
-
----
-
-## Setup
-
-```bash
-conda create -n readmission python=3.11
-conda activate readmission
-pip install -r requirements.txt
-python src/model.py
-python src/explainability.py
-streamlit run app.py
-```
-
----
-
-**Author:** Amos Mwaura | mwauramos.n@gmail.com
+Clore, Cios, DeShazo and Strack (2014). [Diabetes 130-US Hospitals for Years 1999–2008](https://doi.org/10.24432/C5230J), UCI Machine Learning Repository. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Adapted into grouped model evaluations.

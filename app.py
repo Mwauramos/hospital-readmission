@@ -1,178 +1,75 @@
-# app.py — Hospital Readmission Predictor
-# ZENIK.AI | Healthcare AI Engineering
-
-import streamlit as st
-import pickle
-import numpy as np
+"""Aggregate-only retrospective model evaluation."""
+from pathlib import Path
+import json
 import pandas as pd
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-import sys, os
-sys.path.insert(0, ".")
+import plotly.graph_objects as go
+import streamlit as st
 
-st.set_page_config(
-    page_title="Hospital Readmission Predictor",
-    page_icon="🏥",
-    layout="wide"
-)
+st.set_page_config(page_title="Hospital readmission · Model review",layout="wide")
+raw = Path(__file__).with_name("summary.json").read_bytes()
+s = json.loads(raw)
+r = s["test"]
+test = s["splits"]["Test"]
+purple, mint = "#9274DE", "#199D92"
 
-# ── Load model ────────────────────────────────────────────────────────────────
+with st.sidebar:
+    st.caption("MODEL REVIEW   /   01")
+    st.header("Study design")
+    st.write("**130 US hospitals and care networks**  \n1999–2008 · Diabetes encounters")
+    st.write("Each patient appears in one split. Repeat visits stay together.")
+    for k,row in s["splits"].items():
+        st.markdown(f"**{k}**  \n{row['n']:,} encounters · {row['patients']:,} patients")
+    st.divider()
+    st.markdown("[UCI dataset ↗](https://doi.org/10.24432/C5230J)  ·  [Code ↗](https://github.com/Mwauramos/hospital-readmission)")
+    st.caption("Historical evaluation only. No patient input or clinical recommendations.")
 
-@st.cache_resource
-def load_model():
-    with open("outputs/best_model.pkl", "rb") as f:
-        return pickle.load(f)
-
-bundle = load_model()
-model = bundle["model"]
-scaler = bundle["scaler"]
-feature_cols = bundle["features"]
-model_name = bundle["model_name"]
-auc = bundle["auc"]
-
-# ── Sidebar ───────────────────────────────────────────────────────────────────
-
-st.sidebar.image("https://img.shields.io/badge/ZENIK.AI-Healthcare%20AI-0a9396?style=for-the-badge", use_column_width=True)
-st.sidebar.markdown("## 🏥 Hospital Readmission Predictor")
-st.sidebar.markdown("Synthetic cohort • Logistic regression and subgroup evaluation.")
-st.sidebar.markdown("---")
-st.sidebar.markdown(f"**Model:** `{model_name}`")
-st.sidebar.markdown(f"**Validation AUC:** `{auc:.3f}`")
-st.sidebar.markdown(f"**Features:** `{len(feature_cols)}`")
-
-# ── Tabs ──────────────────────────────────────────────────────────────────────
-
-tab1, tab2, tab3 = st.tabs(["🔍 Predict", "📊 SHAP Explainability", "⚖️ Fairness Audit"])
-
-# ── Tab 1: Predict ────────────────────────────────────────────────────────────
-
-with tab1:
-    st.header("Simulated readmission score")
-    st.markdown("Use fictional examples only. Never enter personal information. Scores have no clinical validation.")
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        st.subheader("Demographics")
-        age = st.slider("Age (years)", 18, 100, 55)
-        sex_male = st.selectbox("Sex", ["Female", "Male"])
-        sex_male = 1 if sex_male == "Male" else 0
-        rural_residence = st.selectbox("Residence", ["Urban", "Rural"])
-        rural_residence = 1 if rural_residence == "Rural" else 0
-        nhif_insured = st.selectbox("NHIF Insurance", ["Uninsured", "NHIF Insured"])
-        nhif_insured = 1 if nhif_insured == "NHIF Insured" else 0
-        wealth_quintile = st.slider("Wealth Quintile (1=poorest, 5=richest)", 1, 5, 3)
-        distance_to_facility_km = st.slider("Distance to Facility (km)", 0.5, 150.0, 15.0, step=0.5)
-
-    with col2:
-        st.subheader("Clinical")
-        num_comorbidities = st.slider("Number of Comorbidities", 0, 5, 2)
-        num_medications = st.slider("Number of Medications", 0, 15, 4)
-        length_of_stay_days = st.slider("Length of Stay (days)", 1, 30, 5)
-        prior_admissions_12m = st.slider("Prior Admissions (12 months)", 0, 10, 1)
-        discharge_to_home = st.selectbox("Discharge Destination", ["Home", "Other facility"])
-        discharge_to_home = 1 if discharge_to_home == "Home" else 0
-        follow_up_scheduled = st.selectbox("Follow-up Scheduled", ["No", "Yes"])
-        follow_up_scheduled = 1 if follow_up_scheduled == "Yes" else 0
-
-    with col3:
-        st.subheader("Lab Results")
-        hba1c = st.slider("HbA1c (%)", 4.0, 14.0, 6.5, step=0.1)
-        creatinine_umol = st.slider("Creatinine (µmol/L)", 40, 500, 90)
-        sodium_meq = st.slider("Sodium (mEq/L)", 120, 160, 138)
-        haemoglobin_gdl = st.slider("Haemoglobin (g/dL)", 5.0, 18.0, 13.0, step=0.1)
-        systolic_bp = st.slider("Systolic BP (mmHg)", 80, 200, 130)
-        heart_rate = st.slider("Heart Rate (bpm)", 40, 140, 78)
-
-    # Build input vector
-    input_data = np.array([[
-        age, sex_male, num_comorbidities, num_medications,
-        length_of_stay_days, prior_admissions_12m, hba1c,
-        creatinine_umol, sodium_meq, haemoglobin_gdl,
-        systolic_bp, heart_rate, discharge_to_home,
-        follow_up_scheduled, nhif_insured, rural_residence,
-        distance_to_facility_km, wealth_quintile
-    ]])
-
-    from contributions import decompose
-    try:
-        prob, shap_vals = decompose(model, scaler, input_data)
-    except ValueError:
-        st.warning("Unsupported model or invalid explanation. No score is available.")
-        st.stop()
-    st.metric("Simulated model score", f"{prob:.1%}")
-    st.subheader("Contributions relative to the training mean")
-    st.caption("Signed contributions are in log-odds. The chart shows the ten largest absolute contributions.")
-    shap_series = pd.Series(shap_vals, index=feature_cols).sort_values(key=abs, ascending=False).head(10)
-    fig, ax = plt.subplots(figsize=(8, 4))
-    colors = ["#e63946" if v > 0 else "#457b9d" for v in shap_series.values]
-    ax.barh(shap_series.index[::-1], shap_series.values[::-1], color=colors[::-1], height=0.6)
-    ax.axvline(0, color="black", linewidth=0.8)
-    ax.set_xlabel("Contribution to model log-odds")
-    ax.set_title("Top 10 feature contributions")
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    plt.tight_layout()
-    st.pyplot(fig)
-    plt.close()
-
-# ── Tab 2: SHAP ───────────────────────────────────────────────────────────────
-
-with tab2:
-    st.header("SHAP Feature Importance")
-    st.markdown("Global explainability across 500 patients. Red = increases readmission risk, blue = decreases it.")
-
-    col_a, col_b = st.columns(2)
-    with col_a:
-        if os.path.exists("outputs/shap_summary.png"):
-            st.image("outputs/shap_summary.png", caption="SHAP Summary Plot", use_column_width=True)
-        else:
-            st.warning("Run `python src/explainability.py` to generate SHAP plots.")
-    with col_b:
-        if os.path.exists("outputs/shap_bar.png"):
-            st.image("outputs/shap_bar.png", caption="Mean |SHAP| Feature Importance", use_column_width=True)
-
-# ── Tab 3: Fairness ───────────────────────────────────────────────────────────
-
-with tab3:
-    st.header("Fairness Audit")
-    st.markdown("Model performance across demographic subgroups. AUC parity assessed for Sex, Age, Residence, and Insurance status.")
-
-    if os.path.exists("outputs/fairness_audit.csv"):
-        df_fair = pd.read_csv("outputs/fairness_audit.csv")
-
-        # Summary metrics
-        auc_min = df_fair["auc"].min()
-        auc_max = df_fair["auc"].max()
-        auc_gap = auc_max - auc_min
-
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Min Subgroup AUC", f"{auc_min:.3f}")
-        m2.metric("Max Subgroup AUC", f"{auc_max:.3f}")
-        gap_color = "normal" if auc_gap < 0.1 else "inverse"
-        m3.metric("AUC Gap", f"{auc_gap:.3f}", delta="within threshold" if auc_gap < 0.1 else "exceeds 0.10", delta_color=gap_color)
-
-        st.dataframe(df_fair.style.format({
-            "actual_readmission_rate": "{:.1%}",
-            "predicted_positive_rate": "{:.1%}",
-            "auc": "{:.3f}"
-        }), use_container_width=True)
-
-        if os.path.exists("outputs/fairness_audit.png"):
-            st.image("outputs/fairness_audit.png", caption="Fairness Audit — AUC and Readmission Rates by Subgroup", use_column_width=True)
-    else:
-        st.warning("Run `python src/explainability.py` to generate fairness audit.")
-
-    st.markdown("---")
-    st.markdown("""
-    **Interpretation guide**
-    - AUC gaps should be interpreted with group sizes and uncertainty. No single cutoff establishes parity.
-    - Predicted positive rate disparity flags potential calibration issues
-    - Rural patients and uninsured show slightly lower predicted positive rates despite higher actual readmission — warrants monitoring
-    """)
-
-# ── Footer ────────────────────────────────────────────────────────────────────
-
-st.markdown("---")
-st.markdown("**ZENIK.AI** | Hospital Readmission Predictor | Synthetic Kenya cohort | [GitHub](https://github.com/Mwauramos/hospital-readmission)")
+st.caption("HEALTH ANALYTICS    /    MODEL EVALUATION    /    HELD-OUT PATIENTS")
+st.title("Hospital readmission within 30 days")
+st.write(f"**{test['events']:,} of {test['n']:,}** test encounters had a recorded return in under 30 days. The model improved ranking over a constant baseline, but most flagged encounters had no recorded early return.")
+for col,label,value in zip(st.columns(3),["Average precision","ROC AUC","Recorded return rate"],[f"{r['ap']:.3f}",f"{r['auc']:.3f}",f"{test['events']/test['n']:.1%}"]):
+    col.metric(label,value,border=True)
+overview, explore, groups, methods = st.tabs(["Test","Threshold","Age","Study"])
+with overview:
+    left,right = st.columns([1.6,1])
+    with left.container(border=True):
+        st.subheader("Estimated and recorded rates")
+        st.caption("Test encounters ordered by model score and split into ten equal-sized groups.")
+        d=pd.DataFrame(s["deciles"])
+        fig=go.Figure()
+        fig.add_bar(x=d.group,y=d.observed,name="Recorded",marker_color=purple,hovertemplate="Group %{x} · %{y:.1%}<extra>Recorded</extra>")
+        fig.add_scatter(x=d.group,y=d.predicted,name="Estimated",mode="lines+markers",line=dict(width=3,color=mint),hovertemplate="Group %{x} · %{y:.1%}<extra>Estimated</extra>")
+        fig.update_layout(height=315,margin=dict(l=0,r=8,b=0,t=4),yaxis=dict(tickformat=".0%",rangemode="tozero"),xaxis=dict(dtick=1,title="Score group · low to high"),legend=dict(orientation="h",y=1.2),bargap=.28)
+        st.plotly_chart(fig,config={"displayModeBar":False})
+    with right.container(border=True):
+        st.subheader(f"At a {r['threshold']}% threshold")
+        st.caption("Selected on validation data before testing.")
+        st.markdown(f"**{r['tp']:,}** early returns flagged  \n**{r['fn']:,}** early returns missed  \n**{r['fp']:,}** false alerts")
+        st.divider()
+        st.write(f"**{r['precision']:.1%} precision** · share of flags followed by a recorded early return.")
+        st.write(f"**{r['recall']:.1%} recall** · share of recorded early returns flagged.")
+    st.caption(f"Average precision for a constant score was {s['baseline']['ap']:.3f}. The test set measures internal performance only.")
+with explore:
+    st.subheader("Explore validation data")
+    st.write("Moving the threshold changes this validation panel only. The test results remain fixed.")
+    t=st.slider("Score threshold (%)",1,50,r["threshold"])
+    row=s["curve"][t-1]
+    for col,label,value in zip(st.columns(3),["Validation precision","Validation recall","Validation F1"],[row[k] for k in ("precision","recall","f1")]):
+        col.metric(label,f"{value:.1%}")
+    st.write(f"{row['tp']:,} early returns flagged · {row['fp']:,} false alerts · {row['fn']:,} missed")
+    curve=pd.DataFrame(s["curve"]).set_index("threshold")
+    st.line_chart(curve[["precision","recall","f1"]],x_label="Threshold (%)",y_label="Score")
+    st.caption("F1 balances precision and recall. It does not account for intervention costs or benefits.")
+with groups:
+    st.subheader("Test results by age")
+    st.dataframe(pd.DataFrame([{"Age":a["age"],"Encounters":a["n"],"Early returns":a["tp"]+a["fn"],
+        "Precision":f"{a['precision']:.1%}","Recall":f"{a['recall']:.1%}","False alerts":a["fp"]} for a in s["ages"]]),hide_index=True,width="stretch")
+    st.write("Age was reserved for this descriptive comparison. Differences may reflect sample size, event rates and case mix. These estimates do not establish fairness.")
+with methods:
+    st.subheader("What was measured")
+    st.write("The positive label is a recorded readmission in fewer than 30 days. Later returns and no recorded return are grouped together. Death and hospice discharge codes were excluded.")
+    st.write("Eight discharge-time counts cover length of stay, lab procedures, other procedures, medications, diagnoses and earlier outpatient, emergency and inpatient visits.")
+    st.write("Validation average precision selected the model. The small difference below does not establish superiority.")
+    st.dataframe(pd.DataFrame(s['validation']).T.rename(columns={"ap":"Average precision","auc":"ROC AUC","brier":"Brier score"}).round(5))
+    st.write(f"Selected model · **{s['selected']}**. The comparison uses a random split by patient. Performance in later years, other hospitals and Kenya remains unknown.")
+    st.download_button("Download aggregate evaluation",raw,"readmission-evaluation.json","application/json")
+    st.markdown("[Clore et al. · UCI Machine Learning Repository](https://doi.org/10.24432/C5230J) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)")

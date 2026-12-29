@@ -1,0 +1,12 @@
+[theme]
+baseRadius = "large"
+[theme.light]
+primaryColor = "#6A49BD"
+textColor = "#272142"
+backgroundColor = "#FAF9FF"
+secondaryBackgroundColor = "#EFEAFA"
+[theme.dark]
+primaryColor = "#CDB5FF"
+backgroundColor = "#171427"
+secondaryBackgroundColor = "#292440"
+textColor = "#F6F4FF"
